@@ -14,7 +14,7 @@
     var cfg = MFM.cfg(null);
     var loadedRv = 0;
     var dirty = false, saving = false, canWrite = true, conflict = false, errMsg = '', armedDelete = null;
-    var summaryEl, barEl, saveEl, errEl, rowsEl;
+    var summaryEl, barEl, saveEl, errEl, rowsEl, disbEl;
 
     try {
       var ctx = t.getContext() || {};
@@ -86,7 +86,10 @@
         h('div', { class: 'tile' + (r.sum > 0 && r.paid === r.sum ? ' done' : '') }, [
           h('div', { class: 'k', text: tr('k_recv') }),
           h('div', { class: 'v', text: MFM.fmtMoney(r.paid) }),
-          h('div', { class: 'sub', text: tr('n_of_stages', r.nPaid, r.n) })
+          h('div', { class: 'sub' }, [
+            tr('n_of_stages', r.nPaid, r.n),
+            r.nUnbooked > 0 ? h('span', { class: 'unbooked', text: ' · ' + tr('sub_unbooked', r.nUnbooked) }) : null
+          ])
         ]),
         h('div', { class: 'tile' + (r.overdue > 0 ? ' late' : (r.receivable > 0 ? ' hot' : '')) }, [
           h('div', { class: 'k', text: tr('k_now') }),
@@ -152,6 +155,19 @@
         errMsg ? h('div', { class: 'note err', text: errMsg }) : null
       ]);
       resize();
+    }
+
+    /* ---------- "recorded in the books" / "reimbursed" tick boxes ---------- */
+    // obj[key] holds the date the box was ticked; ticking saves straight away, like a status change
+    function tick(obj, key, label, title, cls, after) {
+      var box = h('input', { type: 'checkbox', disabled: !canWrite, onchange: function () {
+        if (box.checked) obj[key] = MFM.today(); else delete obj[key];
+        if (after) after();
+        dirty = true; draw(); save();
+      } });
+      box.checked = !!obj[key];
+      var tip = obj[key] ? title + ' · ' + MFM.fmtDate(obj[key]) : title;
+      return h('label', { class: 'chk ' + (cls || '') + (obj[key] ? ' on' : ''), title: tip }, [box, h('span', { text: label })]);
     }
 
     /* ---------- stage rows ---------- */
@@ -252,6 +268,7 @@
           inv,
           h('label', { class: 'dl' }, [h('span', { text: s.s === 3 ? tr('l_paid') : tr('l_due') }), date]),
           recv,
+          s.s === 3 ? tick(s, 'x', MFM.bkLabel(), tr('ti_bk_fee'), s.x ? '' : 'todo') : null,
           h('span', { class: 'hint ' + (note.kind === 'warn' ? 'warn' : note.kind === 'late' ? 'late' : note.kind === 'ok' ? 'ok' : ''),
             text: hint, title: dates.join(' · ') }),
           h('span', { class: 'acts' }, [
@@ -285,8 +302,88 @@
       resize();
     }
 
+    /* ---------- disbursements ---------- */
+    function disbRow(x, idx) {
+      var dis = !canWrite;
+      if (!state.db) state.db = [];
+      var name = h('input', {
+        type: 'text', class: 'name', value: x.n, placeholder: tr('ph_disb'), maxlength: '60', disabled: dis,
+        oninput: function () { x.n = name.value; markDirty(); }
+      });
+      var amt = h('input', {
+        type: 'text', class: 'amt', inputmode: 'decimal', value: MFM.moneyInput(x.a), disabled: dis,
+        oninput: function () {
+          var c = MFM.parseMoney(amt.value);
+          if (c === null) { amt.classList.add('bad'); dirty = true; drawSave(); return; }
+          amt.classList.remove('bad'); x.a = c; markDirty(); drawDisbSummary();
+        },
+        onblur: function () { if (!amt.classList.contains('bad')) amt.value = MFM.moneyInput(x.a); }
+      });
+      var paidOut = h('input', {
+        type: 'date', value: x.d || '', disabled: dis, title: tr('ti_disb_out'),
+        onchange: function () { if (paidOut.value) x.d = paidOut.value; else delete x.d; markDirty(); }
+      });
+      var back = null;
+      if (x.rd) {
+        var rdate = h('input', {
+          type: 'date', value: x.rd, disabled: dis, title: tr('ti_disb_back'),
+          onchange: function () { if (rdate.value) { x.rd = rdate.value; markDirty(); } }
+        });
+        back = rdate;
+      }
+      var del;
+      if (armedDelete === x.i) {
+        del = h('button', { class: 'danger', text: tr('confirm_del'), disabled: dis, onclick: function () {
+          state.db.splice(idx, 1); armedDelete = null; dirty = true; draw();
+        } });
+      } else {
+        del = h('button', { class: 'icon', text: '✕', title: tr('ti_del_disb'), disabled: dis, onclick: function () { armedDelete = x.i; drawDisb(); } });
+      }
+      return h('div', { class: 'stage disb' + (x.rd && x.x ? ' paid' : '') }, [
+        h('div', { class: 'l1' }, [
+          h('span', { class: 'idx', text: 'D' + (idx + 1) }), name, amt,
+          h('label', { class: 'dl' }, [h('span', { text: tr('l_disb_out') }), paidOut])
+        ]),
+        h('div', { class: 'l2' }, [
+          h('span', { class: 'idx' }),
+          tick(x, 'rd', tr('l_disb_back'), tr('ti_disb_back'), x.rd ? '' : 'owed'),
+          back,
+          tick(x, 'x', MFM.bkLabel(), tr('ti_bk_disb'), x.x ? '' : 'todo'),
+          h('span', { class: 'acts' }, [del])
+        ])
+      ]);
+    }
+
+    function drawDisbSummary() {
+      var el = disbEl && disbEl.querySelector('.disb-sum');
+      if (!el) return;
+      var r = MFM.summarizeDisb(state);
+      MFM.fill(el, r.n ? [
+        h('span', { text: tr('ds_out', MFM.fmtMoney(r.out, true)) }),
+        h('span', { class: r.owed > 0 ? 'owed' : '', text: tr('ds_owed', MFM.fmtMoney(r.owed, true)) }),
+        h('span', { class: r.nUnbooked > 0 ? 'todo' : 'ok', text: r.nUnbooked > 0 ? tr('ds_unbooked', r.nUnbooked, MFM.bk || tr('bk_books')) : tr('ds_allbooked') })
+      ] : [h('span', { text: tr('ds_none') })]);
+    }
+
+    function drawDisb() {
+      var list = state.db || [];
+      MFM.fill(disbEl, [
+        h('div', { class: 'disb-head' }, [h('span', { class: 'ttl', text: tr('h_disb') }), h('span', { class: 'disb-sum' })]),
+        h('div', { class: 'stages' }, list.map(disbRow)),
+        canWrite ? h('div', { class: 'foot' }, [h('button', { text: tr('add_disb'), onclick: function () {
+          if (!state.db) state.db = [];
+          state.db.push(MFM.newDisb()); dirty = true; draw();
+          var names = root.querySelectorAll('.disb input.name');
+          if (names.length) names[names.length - 1].focus();
+        } })]) : null
+      ]);
+      drawDisbSummary();
+      resize();
+    }
+
     function draw() {
       summaryEl = h('div', { class: 'tiles' });
+      disbEl = h('div', { class: 'disbs' });
       barEl = h('div');
       rowsEl = h('div', { class: 'stages' });
       saveEl = h('div', { class: 'savebar' });
@@ -306,19 +403,19 @@
 
       MFM.fill(root, [
         MFM.demo ? h('div', { class: 'demo-banner', text: tr('demo') }) : null,
-        summaryEl, barEl, rowsEl, errEl,
+        summaryEl, barEl, rowsEl,
         h('div', { class: 'foot' }, [
           h('button', { text: tr('add_stage'), disabled: !canWrite, onclick: function () {
             state.st.push(MFM.newStage('', 0)); dirty = true; draw();
-            var names = root.querySelectorAll('input.name');
+            var names = rowsEl.querySelectorAll('input.name');
             if (names.length) names[names.length - 1].focus();
           } }),
-          h('label', {}, [h('span', { text: tr('contract') }), contract]),
-          h('span', { class: 'grow' }),
-          saveEl
-        ])
+          h('label', {}, [h('span', { text: tr('contract') }), contract])
+        ]),
+        disbEl, errEl,
+        h('div', { class: 'foot' }, [h('span', { class: 'grow' }), saveEl])
       ]);
-      drawSummary(); drawRows(); drawSave(); drawErr();
+      drawSummary(); drawRows(); drawDisb(); drawSave(); drawErr();
     }
 
     // auto-save when the user clicks outside the schedule, so closing the card without pressing Save keeps the edits

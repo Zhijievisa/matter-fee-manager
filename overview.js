@@ -9,14 +9,20 @@
     return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
   MFM.toCsv = function (rows) {
-    var lines = [tr('csv_head')];
+    var lines = [tr('csv_head2')];
     rows.forEach(function (x) {
       if (!x.fee) return;
       x.fee.st.forEach(function (s) {
         var owing = s.s === 3 ? 0 : MFM.owing(s);
         lines.push([
-          x.card.name, x.list, s.n, MFM.moneyInput(s.a), MFM.moneyInput(s.a - owing), MFM.moneyInput(owing),
-          MFM.statusLabel(s.s), s.inv || '', s.d || '', s.pd || '', s.dd || '', s.bd || ''
+          x.card.name, x.list, tr('type_fee'), s.n, MFM.moneyInput(s.a), MFM.moneyInput(s.a - owing), MFM.moneyInput(owing),
+          MFM.statusLabel(s.s), s.inv || '', s.d || '', s.pd || '', s.dd || '', s.bd || '', s.x || ''
+        ].map(csvCell).join(','));
+      });
+      (x.fee.db || []).forEach(function (d) {
+        lines.push([
+          x.card.name, x.list, tr('disb_label'), d.n, MFM.moneyInput(d.a), MFM.moneyInput(d.rd ? d.a : 0), MFM.moneyInput(d.rd ? 0 : d.a),
+          tr(d.rd ? 'st_d_back' : 'st_d_owed'), '', '', d.rd || '', d.d || '', '', d.x || ''
         ].map(csvCell).join(','));
       });
     });
@@ -72,7 +78,8 @@
 
     function draw(rows) {
       var today = MFM.today();
-      var withFee = rows.filter(function (x) { return x.fee && x.fee.st.length; });
+      var withFee = rows.filter(function (x) { return x.fee && (x.fee.st.length || (x.fee.db && x.fee.db.length)); });
+      var checks = [], disbOwed = 0, nDisbOwed = 0, nUnbooked = 0;
       var tot = { toInvoice: 0, awaiting: 0, overdue: 0, outstanding: 0, paid: 0 };
       var todo = [];
 
@@ -80,6 +87,17 @@
         x.sum = MFM.summarize(x.fee, today);
         tot.toInvoice += x.sum.toInvoice; tot.awaiting += x.sum.awaiting;
         tot.overdue += x.sum.overdue; tot.outstanding += x.sum.outstanding; tot.paid += x.sum.paid;
+        x.fee.st.forEach(function (s) {
+          if (s.s === 3 && !s.x && s.a > 0) { nUnbooked++; checks.push({ x: x, n: s.n || tr('unnamed'), a: s.a, k: 'k_fee_unbooked', d: s.pd, rank: 1 }); }
+        });
+        (x.fee.db || []).forEach(function (d) {
+          if (d.a <= 0) return;
+          if (!d.rd) { disbOwed += d.a; nDisbOwed++; }
+          if (!d.x) nUnbooked++;
+          if (d.rd && d.x) return;
+          var k = !d.rd && !d.x ? 'k_disb_both' : (!d.rd ? 'k_disb_owed' : 'k_disb_unbooked');
+          checks.push({ x: x, n: d.n || tr('unnamed'), a: d.a, k: k, d: d.d, rank: d.rd ? 1 : 2 });
+        });
         x.fee.st.forEach(function (s) {
           if (s.s !== 1 && s.s !== 2) return;
           if (MFM.owing(s) <= 0) return;
@@ -90,6 +108,8 @@
         });
       });
       todo.sort(function (a, b) { return b.rank - a.rank; });
+      // owed disbursements first, then by oldest date
+      checks.sort(function (a, b) { return (b.rank - a.rank) || String(a.d || '').localeCompare(String(b.d || '')); });
 
       var tile = function (cls, k, v, sub) {
         return h('div', { class: 'tile' + cls }, [h('div', { class: 'k', text: k }), h('div', { class: 'v', text: MFM.fmtMoney(v) }), h('div', { class: 'sub', text: sub })]);
@@ -100,6 +120,26 @@
         tile(tot.toInvoice > 0 ? ' hot' : '', tr('t_done'), tot.toInvoice, tr('t_done_sub')),
         tile('', tr('t_bal'), tot.outstanding, tr('t_bal_sub')),
         tile('', tr('t_recv'), tot.paid, tr('t_recv_sub', withFee.length))
+      ]);
+      var tiles2 = (disbOwed > 0 || nUnbooked > 0 || withFee.some(function (x) { return x.fee.db && x.fee.db.length; })) ? h('div', { class: 'tiles', style: 'margin-top:8px' }, [
+        tile(disbOwed > 0 ? ' owed' : '', tr('t_disb'), disbOwed, tr('t_disb_sub', nDisbOwed)),
+        h('div', { class: 'tile' + (nUnbooked > 0 ? ' todo' : '') }, [h('div', { class: 'k', text: tr('t_unbooked') }), h('div', { class: 'v', text: String(nUnbooked) }), h('div', { class: 'sub', text: tr('t_unbooked_sub') })])
+      ]) : null;
+      var checkTable = !checks.length ? h('div', { class: 'empty', text: tr('none_check') }) : h('table', {}, [
+        h('thead', {}, [h('tr', {}, [
+          h('th', { text: tr('c_matter') }), h('th', { text: tr('c_list') }), h('th', { text: tr('c_item') }),
+          h('th', { class: 'num', text: tr('h_amount') }), h('th', { text: tr('c_what') }), h('th', { text: tr('c_timing') })
+        ])]),
+        h('tbody', {}, checks.map(function (c) {
+          return h('tr', {}, [
+            h('td', {}, [cardLink(c.x.card)]),
+            h('td', { class: 'muted', text: c.x.list }),
+            h('td', { text: c.n }),
+            h('td', { class: 'num', text: MFM.fmtMoney(c.a) }),
+            h('td', {}, [h('span', { class: 'pill ' + (c.k === 'k_fee_unbooked' || c.k === 'k_disb_unbooked' ? 'bk' : 'dw'), text: tr(c.k) })]),
+            h('td', { class: 'muted', text: c.d ? MFM.fmtDate(c.d) : '' })
+          ]);
+        }))
       ]);
 
       var todoTable;
@@ -161,6 +201,9 @@
         tiles,
         h('h2', {}, [tr('h_todo'), h('small', { text: tr('h_todo_sub', todo.length) })]),
         todoTable,
+        tiles2 || checks.length ? h('h2', {}, [tr('h_check'), h('small', { text: tr('h_check_sub', checks.length) })]) : null,
+        tiles2,
+        tiles2 || checks.length ? checkTable : null,
         h('div', { class: 'h2row' }, [
           h('h2', {}, [tr('h_all'), h('small', { text: tr('h_all_sub') })]),
           withFee.length && !showCsv ? h('button', { text: tr('export'), onclick: function () { showCsv = true; draw(lastRows); } }) : null

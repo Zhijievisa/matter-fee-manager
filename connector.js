@@ -96,13 +96,17 @@
         var fee = res[0];
         if (!fee) return [];
         var r = MFM.summarize(fee);
-        if (!r.n || r.sum === 0) return [];
+        var extra = [];
+        if (r.disb.owed > 0) extra.push({ title: tr('disb_owed'), text: MFM.fmtMoney(r.disb.owed, true), color: 'purple' });
+        var nb = r.nUnbooked + r.disb.nUnbooked;
+        if (nb > 0) extra.push({ title: tr('t_unbooked'), text: String(nb), color: 'sky' });
+        if (!r.n || r.sum === 0) return extra;
         var color = r.overdue > 0 ? 'red' : (r.receivable > 0 ? 'orange' : (r.paid === r.sum ? 'green' : null));
         var badge = { title: tr('fee_progress'), text: tr('bd_prog', MFM.fmtMoney(r.paid, true), MFM.fmtMoney(r.sum, true)) };
         if (color) badge.color = color;
         var out = [badge];
         if (r.receivable > 0) out.push({ title: tr('recv_now'), text: MFM.fmtMoney(r.receivable, true), color: r.overdue > 0 ? 'red' : 'orange' });
-        return out;
+        return out.concat(extra);
       });
     },
 

@@ -6,7 +6,7 @@ Split a job into billing stages and move each one through
 **Not started → Done · to invoice → Invoiced · unpaid → Paid**. Card badges and a board-level receivables
 overview show what to invoice, what is awaiting payment and what is overdue.
 
-Version 1.1.0 · English and 简体中文
+Version 1.2.0 · English and 简体中文
 
 ## Features
 
@@ -14,6 +14,7 @@ Version 1.1.0 · English and 简体中文
 - Running summary: contract total, received, receivable now, not yet due, with a cross-check against the contract total
 - Card-front badges: to invoice, unpaid, overdue (with days), paid in full
 - Receivables overview for the whole board, sorted by urgency, with CSV export
+- Bookkeeping confirmation per payment, and disbursements paid on the client's behalf
 - Stage templates, currency symbol, payment terms and language in board settings
 - Concurrent-edit protection: nothing is overwritten silently when two people edit the same card
 - Fee figures are shown only to board members with edit access
@@ -59,6 +60,12 @@ fictional data.
 - Designed for the desktop web app; Trello's mobile apps have limited support for custom Power-Up sections.
 
 ## Changelog
+
+**1.2.0**
+- "Recorded in books" tick box on paid stages, to confirm each payment has been entered in the bookkeeping software (name it, e.g. Xero, in Settings)
+- Disbursements: amounts paid on the client's behalf, with paid-out date, "Client reimbursed" and "Recorded in books" tick boxes
+- Card badges for disbursements owed and items not yet recorded; a check list for both in the receivables overview
+- CSV export includes disbursements and the date each item was recorded
 
 **1.1.0**
 - One build for English and 简体中文, with a language setting

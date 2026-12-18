@@ -23,6 +23,9 @@
       var terms = h('input', { type: 'number', min: '0', max: '365', value: String(cfg.terms), style: 'width:90px',
         oninput: function () { var v = parseInt(terms.value, 10); if (isFinite(v) && v >= 0) cfg.terms = v; } });
 
+      var bk = h('input', { type: 'text', value: cfg.bk || '', maxlength: '20', placeholder: tr('ph_bk'), style: 'width:180px',
+        oninput: function () { cfg.bk = bk.value.trim(); } });
+
       var tplEls = drafts.map(function (d, i) {
         var name = h('input', { type: 'text', value: d.name, placeholder: tr('ph_tpl_name'), maxlength: '40',
           oninput: function () { d.name = name.value; } });
@@ -40,6 +43,7 @@
           h('div', {}, [h('label', { text: tr('s_cur') }), cur]),
           h('div', {}, [h('label', { text: tr('s_terms') }), terms, h('span', { class: 'muted', text: tr('s_days') })])
         ]),
+        h('div', { class: 'field' }, [h('label', { text: tr('s_bk') }), bk]),
         h('div', { class: 'field' }, [h('label', { text: tr('s_tpls') })].concat(tplEls).concat([
           h('button', { text: tr('new_tpl'), onclick: function () { drafts.push({ name: '', text: '' }); draw(); } })
         ])),
@@ -58,7 +62,7 @@
     }
 
     function save() {
-      var out = { lang: cfg.lang, cur: cfg.cur, terms: cfg.terms, tpls: [] }, problems = [];
+      var out = { lang: cfg.lang, cur: cfg.cur, terms: cfg.terms, bk: cfg.bk || '', tpls: [] }, problems = [];
       drafts.forEach(function (d, i) {
         var name = d.name.trim();
         var parsed = MFM.parseTemplateLines(d.text);

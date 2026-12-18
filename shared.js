@@ -7,12 +7,13 @@
 (function (root) {
   'use strict';
 
-  var MFM = { VERSION: '1.1.0', KEY: 'fee', CFG_KEY: 'cfg', SIZE_LIMIT: 3900 };
+  var MFM = { VERSION: '1.2.0', KEY: 'fee', CFG_KEY: 'cfg', SIZE_LIMIT: 3900 };
   var STR = root.MFM_STR || (typeof require === 'function' ? require('./i18n.js') : { en: {}, zh: {} });
 
   /* ---------- language and currency ---------- */
   MFM.lang = 'en';
   MFM.cur = '$';
+  MFM.bk = '';   // name of the bookkeeping software (e.g. Xero); empty = generic wording
   MFM.detectLang = function () {
     var l = String(root.locale || (root.navigator && root.navigator.language) || 'en').toLowerCase();
     return l.indexOf('zh') === 0 ? 'zh' : 'en';
@@ -20,6 +21,7 @@
   MFM.useCfg = function (cfg) {
     MFM.lang = cfg && (cfg.lang === 'en' || cfg.lang === 'zh') ? cfg.lang : MFM.detectLang();
     MFM.cur = cfg && typeof cfg.cur === 'string' && cfg.cur ? cfg.cur : '$';
+    MFM.bk = cfg && typeof cfg.bk === 'string' ? cfg.bk : '';
     return cfg;
   };
   // tr('key', a, b): looks up the string in the current language, falls back to English.
@@ -37,6 +39,8 @@
     });
   };
   MFM.statusLabel = function (s) { return MFM.tr('st' + s); };
+  // "Recorded in Xero" when a software name is set in board settings, otherwise "Recorded in accounts"
+  MFM.bkLabel = function () { return MFM.bk ? MFM.tr('bk_in', MFM.bk) : MFM.tr('bk_generic'); };
 
   /* ---------- dates (stored as yyyy-mm-dd, shown in the browser's regional format) ---------- */
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
@@ -94,12 +98,15 @@
   };
 
   /* ---------- data shape ----------
-   * fee   {v, rv, c?, st:[{i,n,a,s,r?,inv?,d?,dd?,bd?,pd?}]}
+   * fee   {v, rv, c?, st:[{i,n,a,s,r?,inv?,d?,dd?,bd?,pd?,x?}], db?:[{i,n,a,d?,rd?,x?}]}
    *   rv  revision counter, bumped on every save (used to detect concurrent edits)
    *   c   contract total (cents, optional)        a  stage amount (cents)
    *   s   0 not started · 1 done, to invoice · 2 invoiced, unpaid · 3 paid
    *   r   amount received so far while s === 2 (part payment)
    *   d   payment due date   dd  date done   bd  date invoiced   pd  date paid
+   *   x   date the payment was confirmed as recorded in the books (only kept while s === 3)
+   * db  disbursements the firm paid on the client's behalf
+   *   n description  a amount (cents)  d date paid out  rd date the client reimbursed  x date recorded in the books
    */
   MFM.newId = function () { return Math.random().toString(36).slice(2, 8); };
   MFM.newStage = function (name, amount) { return { i: MFM.newId(), n: name || '', a: amount || 0, s: 0 }; };
@@ -118,13 +125,26 @@
       };
       if (st.s === 2 && typeof s.r === 'number' && s.r > 0) st.r = Math.min(Math.round(s.r), st.a);
       ['inv', 'd', 'dd', 'bd', 'pd'].forEach(function (k) { if (s[k]) st[k] = String(s[k]); });
+      if (st.s === 3 && s.x) st.x = String(s.x);
       out.st.push(st);
     });
+    if (Array.isArray(fee.db)) {
+      var db = [];
+      fee.db.forEach(function (x) {
+        if (!x || typeof x !== 'object') return;
+        var e = { i: x.i || MFM.newId(), n: String(x.n || ''), a: typeof x.a === 'number' && isFinite(x.a) && x.a > 0 ? Math.round(x.a) : 0 };
+        ['d', 'rd', 'x'].forEach(function (k) { if (x[k]) e[k] = String(x[k]); });
+        db.push(e);
+      });
+      if (db.length) out.db = db;
+    }
     return out;
   };
+  MFM.newDisb = function () { return { i: MFM.newId(), n: '', a: 0, d: MFM.today() }; };
   MFM.compact = function (fee) {
     var n = MFM.normalize(fee);
     n.st.forEach(function (s) { s.n = s.n.trim(); });
+    (n.db || []).forEach(function (x) { x.n = x.n.trim(); });
     return n;
   };
   // money still owed on a stage that has been invoiced
@@ -132,7 +152,7 @@
 
   MFM.defaultCfg = function () {
     return {
-      lang: 'auto', cur: '$', terms: 7,
+      lang: 'auto', cur: '$', terms: 7, bk: '',
       tpls: [{ n: MFM.tr('tpl_name'), st: [{ n: MFM.tr('tpl_s1'), a: 0 }, { n: MFM.tr('tpl_s2'), a: 0 }, { n: MFM.tr('tpl_s3'), a: 0 }] }]
     };
   };
@@ -141,6 +161,7 @@
     var terms = parseInt(raw.terms, 10);
     var out = {
       lang: raw.lang === 'en' || raw.lang === 'zh' ? raw.lang : 'auto',
+      bk: typeof raw.bk === 'string' ? raw.bk.trim().slice(0, 20) : '',
       cur: typeof raw.cur === 'string' && raw.cur.trim() ? raw.cur.trim().slice(0, 4) : '$',
       terms: isFinite(terms) && terms >= 0 ? terms : 7,
       tpls: []
@@ -186,6 +207,7 @@
     if (to < 2) { delete stage.bd; delete stage.d; }
     if (to < 1) delete stage.dd;
     if (to !== 2) delete stage.r;
+    if (to !== 3) delete stage.x;   // a stage that is no longer paid has nothing to record
     stage.s = to;
     return stage;
   };
@@ -212,10 +234,11 @@
   MFM.summarize = function (fee, today) {
     today = today || MFM.today();
     var f = MFM.normalize(fee);
-    var r = { n: f.st.length, nPaid: 0, sum: 0, paid: 0, toInvoice: 0, awaiting: 0, overdue: 0, overdueDays: 0, notDue: 0, contract: f.c || null };
+    var r = { n: f.st.length, nPaid: 0, sum: 0, paid: 0, toInvoice: 0, awaiting: 0, overdue: 0, overdueDays: 0, notDue: 0, contract: f.c || null,
+      nUnbooked: 0, unbooked: 0 };
     f.st.forEach(function (s) {
       r.sum += s.a;
-      if (s.s === 3) { r.paid += s.a; r.nPaid++; }
+      if (s.s === 3) { r.paid += s.a; r.nPaid++; if (!s.x && s.a > 0) { r.nUnbooked++; r.unbooked += s.a; } }
       else if (s.s === 2) {
         var owing = MFM.owing(s);
         r.paid += s.a - owing;
@@ -230,6 +253,19 @@
     r.total = r.contract !== null ? r.contract : r.sum;
     r.mismatch = r.contract !== null && r.contract !== r.sum;
     r.outstanding = r.sum - r.paid;            // contract balance still to collect
+    r.disb = MFM.summarizeDisb(f);
+    return r;
+  };
+
+  // disbursements: paid out for the client, reimbursed by the client, still owed, not yet recorded in the books
+  MFM.summarizeDisb = function (fee) {
+    var list = (fee && fee.db) || [];
+    var r = { n: list.length, out: 0, back: 0, owed: 0, nOwed: 0, nUnbooked: 0 };
+    list.forEach(function (x) {
+      r.out += x.a;
+      if (x.rd) r.back += x.a; else if (x.a > 0) { r.owed += x.a; r.nOwed++; }
+      if (!x.x && x.a > 0) r.nUnbooked++;
+    });
     return r;
   };
 
@@ -237,8 +273,12 @@
   MFM.badges = function (fee, today) {
     if (!fee) return [];
     var r = MFM.summarize(fee, today);
-    if (!r.n || r.sum === 0) return [];
     var out = [];
+    var extra = [];
+    if (r.disb.owed > 0) extra.push({ text: MFM.tr('bd_disb', MFM.fmtMoney(r.disb.owed, true)), color: 'purple' });
+    var nb = r.nUnbooked + r.disb.nUnbooked;
+    if (nb > 0) extra.push({ text: MFM.tr('bd_unbooked', nb), color: 'sky' });
+    if (!r.n || r.sum === 0) return extra;
     if (r.overdue > 0) out.push({ text: MFM.tr('bd_over', MFM.fmtMoney(r.overdue, true), r.overdueDays), color: 'red' });
     if (r.awaiting - r.overdue > 0) out.push({ text: MFM.tr('bd_unpaid', MFM.fmtMoney(r.awaiting - r.overdue, true)), color: 'orange' });
     if (r.toInvoice > 0) out.push({ text: MFM.tr('bd_toinv', MFM.fmtMoney(r.toInvoice, true)), color: 'yellow' });
@@ -246,7 +286,7 @@
       if (r.paid === r.sum) out.push({ text: MFM.tr('bd_full', MFM.fmtMoney(r.sum, true)), color: 'green' });
       else out.push({ text: MFM.tr('bd_prog', MFM.fmtMoney(r.paid, true), MFM.fmtMoney(r.sum, true)) });
     }
-    return out;
+    return out.concat(extra);
   };
 
   MFM.sizeOf = function (obj) { return JSON.stringify(obj).length; };
@@ -315,8 +355,8 @@
     var ago = function (n) { return MFM.addDays(today, -n); };
     var zh = MFM.detectLang() === 'zh';
     var N = zh
-      ? { l1: '进行中', l2: '已交付', c: '示例客户 ', m: ' — 案件 ', none: '（无收费表）', s1: '签约 / 首期', s2: '初稿交付', s3: '正式递交', s4: '结案' }
-      : { l1: 'In progress', l2: 'Delivered', c: 'Sample Client ', m: ' — Matter ', none: ' (no fee schedule)', s1: 'Deposit on engagement', s2: 'Draft delivered', s3: 'Filing lodged', s4: 'Completion' };
+      ? { l1: '进行中', l2: '已交付', c: '示例客户 ', m: ' — 案件 ', none: '（无收费表）', s1: '签约 / 首期', s2: '初稿交付', s3: '正式递交', s4: '结案', d1: '签证申请费', d2: '体检费' }
+      : { l1: 'In progress', l2: 'Delivered', c: 'Sample Client ', m: ' — Matter ', none: ' (no fee schedule)', s1: 'Deposit on engagement', s2: 'Draft delivered', s3: 'Filing lodged', s4: 'Completion', d1: 'Application charge', d2: 'Medical examination' };
     var store = {
       board: {},
       lists: [{ id: 'l1', name: N.l1 }, { id: 'l2', name: N.l2 }],
@@ -328,10 +368,13 @@
       ],
       fee: {
         c1: { v: 1, rv: 3, c: 660000, st: [
-          { i: 'a1', n: N.s1, a: 165000, s: 3, inv: 'INV-0001', dd: ago(60), bd: ago(60), d: ago(53), pd: ago(58) },
+          { i: 'a1', n: N.s1, a: 165000, s: 3, inv: 'INV-0001', dd: ago(60), bd: ago(60), d: ago(53), pd: ago(58), x: ago(55) },
           { i: 'a2', n: N.s2, a: 220000, s: 2, r: 100000, inv: 'INV-0002', dd: ago(21), bd: ago(20), d: ago(13) },
           { i: 'a3', n: N.s3, a: 165000, s: 1, dd: ago(3) },
           { i: 'a4', n: N.s4, a: 110000, s: 0 }
+        ], db: [
+          { i: 'e1', n: N.d1, a: 476500, d: ago(40), rd: ago(35), x: ago(30) },
+          { i: 'e2', n: N.d2, a: 39500, d: ago(12) }
         ] },
         c2: { v: 1, rv: 2, st: [
           { i: 'b1', n: N.s1, a: 200000, s: 3, inv: 'INV-0003', dd: ago(30), bd: ago(30), d: ago(23), pd: ago(29) },
@@ -340,7 +383,7 @@
         ] },
         c3: { v: 1, rv: 2, st: [
           { i: 'd1', n: N.s1, a: 300000, s: 3, inv: 'INV-0005', dd: ago(90), bd: ago(90), d: ago(83), pd: ago(88) },
-          { i: 'd2', n: N.s4, a: 300000, s: 3, inv: 'INV-0006', dd: ago(10), bd: ago(10), d: ago(3), pd: ago(5) }
+          { i: 'd2', n: N.s4, a: 300000, s: 3, inv: 'INV-0006', dd: ago(10), bd: ago(10), d: ago(3), pd: ago(5), x: ago(4) }
         ] }
       }
     };

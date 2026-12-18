@@ -5,6 +5,7 @@
   --yellow: #7f5f01; --yellow-bg: #fff7d6; --yellow-bar: #e2b203;
   --orange: #a54800; --orange-bg: #fff3eb; --orange-bar: #f18d13;
   --red: #ae2e24; --red-bg: #ffeceb; --red-bar: #e2483d;
+  --sky: #206a83; --purple: #6e5dc6;
   --gray-bar: #dcdfe4; --btn: #091e420f; --btn-hover: #091e4224; --primary: #0c66e4; --primary-fg: #fff;
 }
 :root[data-theme="dark"] {
@@ -14,6 +15,7 @@
   --yellow: #f5cd47; --yellow-bg: #533f04; --yellow-bar: #cf9f02;
   --orange: #fec195; --orange-bg: #702e00; --orange-bar: #f18d13;
   --red: #fd9891; --red-bg: #5d1f1a; --red-bar: #e2483d;
+  --sky: #9dd9ee; --purple: #b8acf6;
   --gray-bar: #454f59; --btn: #a1bdd914; --btn-hover: #a6c5e229; --primary: #579dff; --primary-fg: #1d2125;
 }
 * { box-sizing: border-box; }
@@ -166,3 +168,31 @@ a.link[href] { cursor: pointer; }
 .lead { font-size: 15px; margin: 0 0 10px; }
 ol.steps { margin: 0 0 12px; padding-left: 22px; }
 ol.steps li { margin-bottom: 8px; line-height: 1.5; }
+
+/* 1.2: "recorded in the books" ticks and disbursements */
+.chk { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; cursor: pointer; flex: none; }
+.chk input { margin: 0; width: 14px; height: 14px; cursor: pointer; }
+.chk.on { color: var(--green); font-weight: 600; }
+.chk.todo { color: var(--sky); font-weight: 600; }
+.chk.owed { color: var(--purple); font-weight: 600; }
+.tile .sub .unbooked { color: var(--sky); font-weight: 600; }
+.disbs { margin-top: 14px; border-top: 2px solid var(--line); padding-top: 8px; }
+.disb-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.disb-head .ttl { font-weight: 600; font-size: 13px; }
+.disb-sum { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.disb-sum .owed { color: var(--purple); font-weight: 600; }
+.disb-sum .todo { color: var(--sky); font-weight: 600; }
+.disb-sum .ok { color: var(--green); }
+.stage.disb .l1 { grid-template-columns: 20px minmax(0, 1fr) 108px auto; }
+.stage.disb .l1 .dl input[type="date"] { width: 132px; }
+.stage.disb .l2 input[type="date"] { width: 132px; flex: none; }
+.stage.disb .idx { font-size: 11px; }
+@media (max-width: 520px) {
+  .stage.disb .l1 { grid-template-columns: 20px minmax(0, 1fr) 96px; }
+  .stage.disb .l1 .dl { grid-column: 2 / 4; }
+}
+
+.tile.owed { background: var(--panel); } .tile.owed .v, .tile.owed .k { color: var(--purple); }
+.tile.todo .v, .tile.todo .k { color: var(--sky); }
+.pill.bk { color: var(--sky); border: 1px solid var(--sky); }
+.pill.dw { color: var(--purple); border: 1px solid var(--purple); }
