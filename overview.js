@@ -15,13 +15,13 @@
       x.fee.st.forEach(function (s) {
         var owing = s.s === 3 ? 0 : MFM.owing(s);
         lines.push([
-          x.card.name, x.list, tr('type_fee'), s.n, MFM.moneyInput(s.a), MFM.moneyInput(s.a - owing), MFM.moneyInput(owing),
+          x.card.name, x.list, tr('type_fee'), s.n, s.p || '', MFM.moneyInput(s.a), MFM.moneyInput(s.a - owing), MFM.moneyInput(owing),
           MFM.statusLabel(s.s), s.inv || '', s.d || '', s.pd || '', s.dd || '', s.bd || '', s.x || '', ''
         ].map(csvCell).join(','));
       });
       (x.fee.db || []).forEach(function (d) {
         lines.push([
-          x.card.name, x.list, tr('disb_label'), d.n, MFM.moneyInput(d.a), MFM.moneyInput(d.rd ? d.a : 0), MFM.moneyInput(d.rd ? 0 : d.a),
+          x.card.name, x.list, tr('disb_label'), d.n, '', MFM.moneyInput(d.a), MFM.moneyInput(d.rd ? d.a : 0), MFM.moneyInput(d.rd ? 0 : d.a),
           tr(d.rd ? 'st_d_back' : 'st_d_owed'), '', '', d.rd || '', d.d || '', '', d.x || '', d.xr || ''
         ].map(csvCell).join(','));
       });
@@ -30,7 +30,7 @@
   };
 
   MFM.mountOverview = function (t, root) {
-    var showCsv = false, copied = false, lastRows = [];
+    var showCsv = false, copied = false, lastRows = [], whoFilter = null;
 
     function load() {
       return Promise.all([
@@ -166,6 +166,55 @@
         ]);
       }
 
+      // settlement by collector: each person is settled only on the stages they are responsible for
+      var groups = MFM.byCollector(withFee.map(function (x) { return x.fee; }));
+      var hasNamed = groups.some(function (g) { return g.p; });
+      var whoTable = !hasNamed ? h('div', { class: 'empty', text: tr('none_who') }) : h('table', {}, [
+        h('thead', {}, [h('tr', {}, [
+          h('th', { text: tr('c_who') }), h('th', { class: 'num', text: tr('c_who_n') }), h('th', { class: 'num', text: tr('c_total') }),
+          h('th', { class: 'num', text: tr('c_received') }), h('th', { class: 'num', text: tr('c_now') }), h('th', { class: 'num', text: tr('c_bal') }), h('th')
+        ])]),
+        h('tbody', {}, groups.map(function (g) {
+          var on = whoFilter === g.p;
+          return h('tr', { class: (g.p ? '' : 'nowho') + (on ? ' sel' : '') }, [
+            h('td', {}, [h('b', { text: g.p || tr('who_none') }), g.p ? null : h('div', { class: 'hint warn', text: tr('who_none_hint') })]),
+            h('td', { class: 'num muted', text: tr('who_n', g.n, g.cards) }),
+            h('td', { class: 'num', text: MFM.fmtMoney(g.sum) }),
+            h('td', { class: 'num', style: 'color:var(--green);font-weight:600', text: MFM.fmtMoney(g.paid) }),
+            h('td', { class: 'num', text: MFM.fmtMoney(g.receivable) }),
+            h('td', { class: 'num muted', text: MFM.fmtMoney(g.outstanding) }),
+            h('td', {}, [h('button', { text: on ? tr('who_hide') : tr('who_show'), onclick: function () { whoFilter = on ? null : g.p; draw(lastRows); } })])
+          ]);
+        }))
+      ]);
+      var whoDetail = null;
+      if (hasNamed && whoFilter !== null) {
+        var lines = [];
+        withFee.forEach(function (x) {
+          x.fee.st.forEach(function (s) { if ((s.p || '').toLowerCase() === whoFilter.toLowerCase()) lines.push({ x: x, s: s }); });
+        });
+        whoDetail = h('div', { class: 'whodetail' }, [
+          h('div', { class: 'muted', text: tr('who_detail', whoFilter || tr('who_none'), lines.length) }),
+          h('table', {}, [
+            h('thead', {}, [h('tr', {}, [
+              h('th', { text: tr('c_matter') }), h('th', { text: tr('c_stage') }), h('th', { class: 'num', text: tr('h_amount') }),
+              h('th', { class: 'num', text: tr('c_received') }), h('th', { text: tr('c_status') }), h('th', { text: tr('c_inv') }), h('th', { text: tr('l_paid') })
+            ])]),
+            h('tbody', {}, lines.map(function (it) {
+              return h('tr', {}, [
+                h('td', {}, [cardLink(it.x.card)]),
+                h('td', { text: it.s.n || tr('unnamed') }),
+                h('td', { class: 'num', text: MFM.fmtMoney(it.s.a) }),
+                h('td', { class: 'num', text: MFM.fmtMoney(MFM.received(it.s)) }),
+                h('td', {}, [h('span', { class: 'pill s' + it.s.s, text: MFM.statusLabel(it.s.s) })]),
+                h('td', { class: 'muted', text: it.s.inv || '—' }),
+                h('td', { class: 'muted', text: it.s.pd ? MFM.fmtDate(it.s.pd) : '' })
+              ]);
+            }))
+          ])
+        ]);
+      }
+
       withFee.sort(function (a, b) { return (b.sum.receivable - a.sum.receivable) || (b.sum.outstanding - a.sum.outstanding); });
       var allTable = !withFee.length
         ? h('div', { class: 'empty', text: tr('none_all') })
@@ -204,6 +253,9 @@
         tiles2 || checks.length ? h('h2', {}, [tr('h_check'), h('small', { text: tr('h_check_sub', checks.length) })]) : null,
         tiles2,
         tiles2 || checks.length ? checkTable : null,
+        h('h2', {}, [tr('h_who'), h('small', { text: tr('h_who_sub') })]),
+        whoTable,
+        whoDetail,
         h('div', { class: 'h2row' }, [
           h('h2', {}, [tr('h_all'), h('small', { text: tr('h_all_sub') })]),
           withFee.length && !showCsv ? h('button', { text: tr('export'), onclick: function () { showCsv = true; draw(lastRows); } }) : null

@@ -6,6 +6,7 @@
   MFM.mountSettings = function (t, root) {
     var cfg, msg = null;
     var drafts = []; // [{name, text}]
+    var pplText = '';
 
     function resize() { try { t.sizeTo('#' + root.id); } catch (e) { /* demo mode */ } }
 
@@ -26,6 +27,9 @@
       var bk = h('input', { type: 'text', value: cfg.bk || '', maxlength: '20', placeholder: tr('ph_bk'), style: 'width:180px',
         oninput: function () { cfg.bk = bk.value.trim(); } });
 
+      var ppl = h('textarea', { placeholder: tr('ph_ppl'), style: 'min-height:64px', oninput: function () { pplText = ppl.value; } });
+      ppl.value = pplText;
+
       var tplEls = drafts.map(function (d, i) {
         var name = h('input', { type: 'text', value: d.name, placeholder: tr('ph_tpl_name'), maxlength: '40',
           oninput: function () { d.name = name.value; } });
@@ -44,6 +48,7 @@
           h('div', {}, [h('label', { text: tr('s_terms') }), terms, h('span', { class: 'muted', text: tr('s_days') })])
         ]),
         h('div', { class: 'field' }, [h('label', { text: tr('s_bk') }), bk]),
+        h('div', { class: 'field' }, [h('label', { text: tr('s_ppl') }), ppl]),
         h('div', { class: 'field' }, [h('label', { text: tr('s_tpls') })].concat(tplEls).concat([
           h('button', { text: tr('new_tpl'), onclick: function () { drafts.push({ name: '', text: '' }); draw(); } })
         ])),
@@ -62,7 +67,7 @@
     }
 
     function save() {
-      var out = { lang: cfg.lang, cur: cfg.cur, terms: cfg.terms, bk: cfg.bk || '', tpls: [] }, problems = [];
+      var out = { lang: cfg.lang, cur: cfg.cur, terms: cfg.terms, bk: cfg.bk || '', ppl: MFM.cleanPeople(pplText), tpls: [] }, problems = [];
       drafts.forEach(function (d, i) {
         var name = d.name.trim();
         var parsed = MFM.parseTemplateLines(d.text);
@@ -83,6 +88,7 @@
 
     return t.get('board', 'shared', MFM.CFG_KEY).then(function (raw) {
       cfg = MFM.cfg(raw);
+      pplText = (cfg.ppl || []).join('\n');
       drafts = cfg.tpls.map(function (tpl) { return { name: tpl.n, text: MFM.templateToText(tpl) }; });
       draw();
     });

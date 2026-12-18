@@ -7,7 +7,7 @@
 (function (root) {
   'use strict';
 
-  var MFM = { VERSION: '1.2.0', KEY: 'fee', CFG_KEY: 'cfg', SIZE_LIMIT: 3900 };
+  var MFM = { VERSION: '1.3.0', KEY: 'fee', CFG_KEY: 'cfg', SIZE_LIMIT: 3900 };
   var STR = root.MFM_STR || (typeof require === 'function' ? require('./i18n.js') : { en: {}, zh: {} });
 
   /* ---------- language and currency ---------- */
@@ -109,10 +109,11 @@
   };
 
   /* ---------- data shape ----------
-   * fee   {v, rv, c?, st:[{i,n,a,s,r?,inv?,d?,dd?,bd?,pd?,x?}], db?:[{i,n,a,d?,rd?,x?,xr?}]}
+   * fee   {v, rv, c?, st:[{i,n,a,s,p?,r?,inv?,d?,dd?,bd?,pd?,x?}], db?:[{i,n,a,d?,rd?,x?,xr?}]}
    *   rv  revision counter, bumped on every save (used to detect concurrent edits)
    *   c   contract total (cents, optional)        a  stage amount (cents)
    *   s   0 not started · 1 done, to invoice · 2 invoiced, unpaid · 3 paid
+   *   p   collector: the person responsible for collecting this stage's fee (settled with them per person)
    *   r   amount received so far while s === 2 (part payment)
    *   d   payment due date   dd  date done   bd  date invoiced   pd  date paid
    *   x   date the payment was confirmed as recorded in the books (only kept while s === 3)
@@ -121,7 +122,11 @@
    *   x date the payment out was recorded in the books  xr date the reimbursement was recorded (only kept while rd is set)
    */
   MFM.newId = function () { return Math.random().toString(36).slice(2, 8); };
-  MFM.newStage = function (name, amount) { return { i: MFM.newId(), n: name || '', a: amount || 0, s: 0 }; };
+  MFM.newStage = function (name, amount, collector) {
+    var s = { i: MFM.newId(), n: name || '', a: amount || 0, s: 0 };
+    if (collector) s.p = collector;
+    return s;
+  };
   MFM.normalize = function (fee) {
     var out = { v: 1, rv: 0, st: [] };
     if (!fee || typeof fee !== 'object') return out;
@@ -137,6 +142,7 @@
       };
       if (st.s === 2 && typeof s.r === 'number' && s.r > 0) st.r = Math.min(Math.round(s.r), st.a);
       ['inv', 'd', 'dd', 'bd', 'pd'].forEach(function (k) { if (s[k]) st[k] = String(s[k]); });
+      if (s.p && String(s.p).trim()) st.p = String(s.p).trim().slice(0, 30);
       if (st.s === 3 && s.x) st.x = String(s.x);
       out.st.push(st);
     });
@@ -160,12 +166,34 @@
     (n.db || []).forEach(function (x) { x.n = x.n.trim(); });
     return n;
   };
+  // money received so far on a stage (paid in full, or part paid while invoiced)
+  MFM.received = function (stage) { return stage.s === 3 ? stage.a : (stage.s === 2 ? stage.a - MFM.owing(stage) : 0); };
+  // per-collector totals across fee schedules; rows = [{fee, ...}]. Stages with no collector are grouped under ''.
+  MFM.byCollector = function (fees) {
+    var map = {}, out = [];
+    fees.forEach(function (fee) {
+      if (!fee) return;
+      fee.st.forEach(function (s) {
+        var k = (s.p || '').toLowerCase();   // "Karen" and "karen" are the same person
+        var g = map[k];
+        if (!g) { g = map[k] = { p: s.p || '', n: 0, sum: 0, paid: 0, outstanding: 0, receivable: 0, cards: 0, _seen: false }; out.push(g); }
+        g.n++; g.sum += s.a;
+        var got = MFM.received(s);
+        g.paid += got; g.outstanding += s.a - got;
+        if (s.s === 1 || s.s === 2) g.receivable += s.a - got;
+        g._seen = true;
+      });
+      out.forEach(function (g) { if (g._seen) { g.cards++; g._seen = false; } });
+    });
+    out.sort(function (a, b) { return (a.p === '' ? 1 : 0) - (b.p === '' ? 1 : 0) || b.sum - a.sum; });
+    return out;
+  };
   // money still owed on a stage that has been invoiced
   MFM.owing = function (stage) { return stage.s === 2 ? stage.a - Math.min(stage.r || 0, stage.a) : stage.a; };
 
   MFM.defaultCfg = function () {
     return {
-      lang: 'auto', cur: '$', terms: 7, bk: '',
+      lang: 'auto', cur: '$', terms: 7, bk: '', ppl: [],
       tpls: [{ n: MFM.tr('tpl_name'), st: [{ n: MFM.tr('tpl_s1'), a: 0 }, { n: MFM.tr('tpl_s2'), a: 0 }, { n: MFM.tr('tpl_s3'), a: 0 }] }]
     };
   };
@@ -177,19 +205,29 @@
       bk: typeof raw.bk === 'string' ? raw.bk.trim().slice(0, 20) : '',
       cur: typeof raw.cur === 'string' && raw.cur.trim() ? raw.cur.trim().slice(0, 4) : '$',
       terms: isFinite(terms) && terms >= 0 ? terms : 7,
+      ppl: MFM.cleanPeople(raw.ppl),
       tpls: []
     };
     MFM.useCfg(out);
     (Array.isArray(raw.tpls) ? raw.tpls : MFM.defaultCfg().tpls).forEach(function (t) {
       if (!t || !t.n) return;
-      out.tpls.push({ n: String(t.n), st: (t.st || []).map(function (s) { return { n: String(s.n || ''), a: Math.round(s.a || 0) }; }) });
+      out.tpls.push({ n: String(t.n), st: (t.st || []).map(function (s) { var o = { n: String(s.n || ''), a: Math.round(s.a || 0) }; if (s.p) o.p = String(s.p).trim().slice(0, 30); return o; }) });
     });
     return out;
   };
-  MFM.fromTemplate = function (tpl) {
-    return { v: 1, rv: 0, st: (tpl && tpl.st ? tpl.st : []).map(function (s) { return MFM.newStage(s.n, s.a); }) };
+  // collector names kept in board settings: unique, trimmed, at most 30 people of 30 characters
+  MFM.cleanPeople = function (list) {
+    var seen = {}, out = [];
+    (Array.isArray(list) ? list : String(list || '').split(/\r?\n|[,，、]/)).forEach(function (x) {
+      x = String(x || '').trim().slice(0, 30);
+      if (x && !seen[x.toLowerCase()]) { seen[x.toLowerCase()] = 1; out.push(x); }
+    });
+    return out.slice(0, 30);
   };
-  // template text: one stage per line, "Stage name | amount"
+  MFM.fromTemplate = function (tpl) {
+    return { v: 1, rv: 0, st: (tpl && tpl.st ? tpl.st : []).map(function (s) { return MFM.newStage(s.n, s.a, s.p); }) };
+  };
+  // template text: one stage per line, "Stage name | amount | collector (optional)"
   MFM.parseTemplateLines = function (text) {
     var out = [], bad = [];
     String(text || '').split(/\r?\n/).forEach(function (line, idx) {
@@ -197,14 +235,17 @@
       if (!line) return;
       var parts = line.split(/[|｜]/);
       var name = parts[0].trim();
-      var amt = parts.length > 1 ? MFM.parseMoney(parts.slice(1).join('')) : 0;
+      var amt = parts.length > 1 ? MFM.parseMoney(parts[1]) : 0;
+      var who = parts.length > 2 ? parts.slice(2).join(' ').trim().slice(0, 30) : '';
       if (!name || amt === null) { bad.push(idx + 1); return; }
-      out.push({ n: name, a: amt });
+      var st = { n: name, a: amt };
+      if (who) st.p = who;
+      out.push(st);
     });
     return { stages: out, badLines: bad };
   };
   MFM.templateToText = function (tpl) {
-    return (tpl.st || []).map(function (s) { return s.n + ' | ' + MFM.moneyInput(s.a); }).join('\n');
+    return (tpl.st || []).map(function (s) { return s.n + ' | ' + MFM.moneyInput(s.a) + (s.p ? ' | ' + s.p : ''); }).join('\n');
   };
 
   /* ---------- status change: stamp dates automatically ---------- */
@@ -368,8 +409,8 @@
     var ago = function (n) { return MFM.addDays(today, -n); };
     var zh = MFM.detectLang() === 'zh';
     var N = zh
-      ? { l1: '进行中', l2: '已交付', c: '示例客户 ', m: ' — 案件 ', none: '（无收费表）', s1: '签约 / 首期', s2: '初稿交付', s3: '正式递交', s4: '结案', d1: '签证申请费', d2: '体检费' }
-      : { l1: 'In progress', l2: 'Delivered', c: 'Sample Client ', m: ' — Matter ', none: ' (no fee schedule)', s1: 'Deposit on engagement', s2: 'Draft delivered', s3: 'Filing lodged', s4: 'Completion', d1: 'Application charge', d2: 'Medical examination' };
+      ? { l1: '进行中', l2: '已交付', c: '示例客户 ', m: ' — 案件 ', none: '（无收费表）', s1: '签约 / 首期', s2: '初稿交付', s3: '正式递交', s4: '结案', d1: '签证申请费', d2: '体检费', p1: '小金', p2: 'Karen' }
+      : { l1: 'In progress', l2: 'Delivered', c: 'Sample Client ', m: ' — Matter ', none: ' (no fee schedule)', s1: 'Deposit on engagement', s2: 'Draft delivered', s3: 'Filing lodged', s4: 'Completion', d1: 'Application charge', d2: 'Medical examination', p1: 'Alex', p2: 'Karen' };
     var store = {
       board: {},
       lists: [{ id: 'l1', name: N.l1 }, { id: 'l2', name: N.l2 }],
@@ -381,22 +422,22 @@
       ],
       fee: {
         c1: { v: 1, rv: 3, c: 660000, st: [
-          { i: 'a1', n: N.s1, a: 165000, s: 3, inv: 'INV-0001', dd: ago(60), bd: ago(60), d: ago(53), pd: ago(58), x: ago(55) },
-          { i: 'a2', n: N.s2, a: 220000, s: 2, r: 100000, inv: 'INV-0002', dd: ago(21), bd: ago(20), d: ago(13) },
-          { i: 'a3', n: N.s3, a: 165000, s: 1, dd: ago(3) },
+          { i: 'a1', n: N.s1, a: 165000, s: 3, p: N.p1, inv: 'INV-0001', dd: ago(60), bd: ago(60), d: ago(53), pd: ago(58), x: ago(55) },
+          { i: 'a2', n: N.s2, a: 220000, s: 2, p: N.p2, r: 100000, inv: 'INV-0002', dd: ago(21), bd: ago(20), d: ago(13) },
+          { i: 'a3', n: N.s3, a: 165000, s: 1, p: N.p2, dd: ago(3) },
           { i: 'a4', n: N.s4, a: 110000, s: 0 }
         ], db: [
           { i: 'e1', n: N.d1, a: 476500, d: ago(40), rd: ago(35), x: ago(38), xr: ago(30) },
           { i: 'e2', n: N.d2, a: 39500, d: ago(12) }
         ] },
         c2: { v: 1, rv: 2, st: [
-          { i: 'b1', n: N.s1, a: 200000, s: 3, inv: 'INV-0003', dd: ago(30), bd: ago(30), d: ago(23), pd: ago(29) },
+          { i: 'b1', n: N.s1, a: 200000, s: 3, p: N.p1, inv: 'INV-0003', dd: ago(30), bd: ago(30), d: ago(23), pd: ago(29) },
           { i: 'b2', n: N.s2, a: 250000, s: 2, inv: 'INV-0004', dd: ago(2), bd: ago(2), d: MFM.addDays(today, 5) },
           { i: 'b3', n: N.s4, a: 100000, s: 0 }
         ] },
         c3: { v: 1, rv: 2, st: [
-          { i: 'd1', n: N.s1, a: 300000, s: 3, inv: 'INV-0005', dd: ago(90), bd: ago(90), d: ago(83), pd: ago(88) },
-          { i: 'd2', n: N.s4, a: 300000, s: 3, inv: 'INV-0006', dd: ago(10), bd: ago(10), d: ago(3), pd: ago(5), x: ago(4) }
+          { i: 'd1', n: N.s1, a: 300000, s: 3, p: N.p2, inv: 'INV-0005', dd: ago(90), bd: ago(90), d: ago(83), pd: ago(88) },
+          { i: 'd2', n: N.s4, a: 300000, s: 3, p: N.p1, inv: 'INV-0006', dd: ago(10), bd: ago(10), d: ago(3), pd: ago(5), x: ago(4) }
         ] }
       }
     };

@@ -14,7 +14,7 @@
     var cfg = MFM.cfg(null);
     var loadedRv = 0;
     var dirty = false, saving = false, canWrite = true, conflict = false, errMsg = '', armedDelete = null;
-    var summaryEl, barEl, saveEl, errEl, rowsEl, disbEl;
+    var summaryEl, barEl, saveEl, errEl, rowsEl, disbEl, whoEl, pplEl;
 
     try {
       var ctx = t.getContext() || {};
@@ -127,6 +127,28 @@
       resize();
     }
 
+    /* ---------- per-collector split on this card ---------- */
+    function peopleList() {
+      var seen = {}, out = [];
+      (cfg.ppl || []).concat(state.st.map(function (s) { return s.p || ''; })).forEach(function (p) {
+        if (p && !seen[p.toLowerCase()]) { seen[p.toLowerCase()] = 1; out.push(p); }
+      });
+      return out;
+    }
+    function drawWho() {
+      if (!whoEl) return;
+      var groups = MFM.byCollector([state]);
+      var named = groups.filter(function (g) { return g.p; });
+      if (!named.length) { MFM.fill(whoEl, []); resize(); return; }
+      MFM.fill(whoEl, [h('div', { class: 'whosum' }, [h('span', { class: 'ttl', text: tr('h_who_card') })].concat(groups.map(function (g) {
+        return h('span', { class: 'chip' + (g.p ? '' : ' none') }, [
+          h('b', { text: g.p || tr('who_none') }),
+          ' ' + tr('who_line', MFM.fmtMoney(g.sum, true), MFM.fmtMoney(g.paid, true))
+        ]);
+      })))]);
+      resize();
+    }
+
     function drawSave() {
       if (!saveEl) return;
       if (!canWrite) { MFM.fill(saveEl, [h('span', { class: 'state', text: tr('ro') })]); return; }
@@ -187,7 +209,7 @@
           amt.classList.remove('bad');
           s.a = c;
           if (s.r && s.r > s.a) s.r = s.a;
-          markDirty();
+          markDirty(); drawWho();
         },
         onblur: function () { if (!amt.classList.contains('bad')) amt.value = MFM.moneyInput(s.a); }
       });
@@ -204,6 +226,17 @@
         if (id === s.s) o.selected = true;
         return o;
       }));
+      // collector: who is responsible for collecting this stage's fee (used to settle with each person)
+      var who = h('input', {
+        type: 'text', class: 'who' + (!s.p && s.a > 0 ? ' need' : ''), value: s.p || '', placeholder: tr('ph_who'),
+        maxlength: '30', list: 'mfm-ppl', disabled: dis, title: tr('ti_who'),
+        oninput: function () {
+          var v = who.value.trim();
+          if (v) s.p = v; else delete s.p;
+          who.classList.toggle('need', !s.p && s.a > 0);
+          markDirty(); drawWho();
+        }
+      });
       var inv = h('input', {
         type: 'text', class: 'inv', value: s.inv || '', placeholder: tr('ph_inv'), maxlength: '24', disabled: dis,
         oninput: function () { if (inv.value.trim()) s.inv = inv.value.trim(); else delete s.inv; markDirty(); }
@@ -265,6 +298,7 @@
         h('div', { class: 'l1' }, [h('span', { class: 'idx', text: String(idx + 1) }), name, amt, sel]),
         h('div', { class: 'l2' }, [
           h('span', { class: 'idx' }),
+          h('label', { class: 'dl who-l' }, [h('span', { text: tr('l_who') }), who]),
           inv,
           h('label', { class: 'dl' }, [h('span', { text: s.s === 3 ? tr('l_paid') : tr('l_due') }), date]),
           recv,
@@ -387,6 +421,8 @@
       disbEl = h('div', { class: 'disbs' });
       barEl = h('div');
       rowsEl = h('div', { class: 'stages' });
+      whoEl = h('div');
+      pplEl = h('datalist', { id: 'mfm-ppl' }, peopleList().map(function (p) { return h('option', { value: p }); }));
       saveEl = h('div', { class: 'savebar' });
       errEl = h('div');
 
@@ -404,7 +440,7 @@
 
       MFM.fill(root, [
         MFM.demo ? h('div', { class: 'demo-banner', text: tr('demo') }) : null,
-        summaryEl, barEl, rowsEl,
+        summaryEl, barEl, rowsEl, whoEl, pplEl,
         h('div', { class: 'foot' }, [
           h('button', { text: tr('add_stage'), disabled: !canWrite, onclick: function () {
             state.st.push(MFM.newStage('', 0)); dirty = true; draw();
@@ -416,7 +452,7 @@
         disbEl, errEl,
         h('div', { class: 'foot' }, [h('span', { class: 'grow' }), saveEl])
       ]);
-      drawSummary(); drawRows(); drawDisb(); drawSave(); drawErr();
+      drawSummary(); drawRows(); drawWho(); drawDisb(); drawSave(); drawErr();
     }
 
     // auto-save when the user clicks outside the schedule, so closing the card without pressing Save keeps the edits

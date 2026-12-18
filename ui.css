@@ -196,3 +196,13 @@ ol.steps li { margin-bottom: 8px; line-height: 1.5; }
 .tile.todo .v, .tile.todo .k { color: var(--sky); }
 .pill.bk { color: var(--sky); border: 1px solid var(--sky); }
 .pill.dw { color: var(--purple); border: 1px solid var(--purple); }
+
+/* collector (who collects each stage's fee) */
+.stage .l2 .who-l input.who { width: 96px; }
+.stage .l2 input.who.need { border-color: var(--orange-bar); background: var(--orange-bg); }
+.whosum { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 2px; font-size: 12.5px; color: var(--muted); }
+.whosum .chip { background: var(--panel); border-radius: 12px; padding: 2px 9px; color: var(--fg); }
+.whosum .chip.none { color: var(--orange); }
+tr.nowho td { background: var(--orange-bg); }
+tr.sel td { background: var(--panel); }
+.whodetail { margin: 8px 0 4px; }
