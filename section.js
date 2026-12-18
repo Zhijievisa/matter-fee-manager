@@ -339,16 +339,17 @@
       } else {
         del = h('button', { class: 'icon', text: '✕', title: tr('ti_del_disb'), disabled: dis, onclick: function () { armedDelete = x.i; drawDisb(); } });
       }
-      return h('div', { class: 'stage disb' + (x.rd && x.x ? ' paid' : '') }, [
+      return h('div', { class: 'stage disb' + (MFM.disbIssues(x).length ? '' : ' paid') }, [
         h('div', { class: 'l1' }, [
           h('span', { class: 'idx', text: 'D' + (idx + 1) }), name, amt,
           h('label', { class: 'dl' }, [h('span', { text: tr('l_disb_out') }), paidOut])
         ]),
         h('div', { class: 'l2' }, [
           h('span', { class: 'idx' }),
-          tick(x, 'rd', tr('l_disb_back'), tr('ti_disb_back'), x.rd ? '' : 'owed'),
+          tick(x, 'x', MFM.bkOutLabel(), tr('ti_bk_out'), x.x ? '' : 'todo'),
+          tick(x, 'rd', tr('l_disb_back'), tr('ti_disb_back'), x.rd ? '' : 'owed', function () { if (!x.rd) delete x.xr; }),
           back,
-          tick(x, 'x', MFM.bkLabel(), tr('ti_bk_disb'), x.x ? '' : 'todo'),
+          x.rd ? tick(x, 'xr', MFM.bkRepLabel(), tr('ti_bk_rep'), x.xr ? '' : 'todo') : null,
           h('span', { class: 'acts' }, [del])
         ])
       ]);

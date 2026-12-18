@@ -63,7 +63,7 @@ fictional data.
 
 **1.2.0**
 - "Recorded in books" tick box on paid stages, to confirm each payment has been entered in the bookkeeping software (name it, e.g. Xero, in Settings)
-- Disbursements: amounts paid on the client's behalf, with paid-out date, "Client reimbursed" and "Recorded in books" tick boxes
+- Disbursements: amounts paid on the client's behalf, with paid-out date and three tick boxes: "Outlay recorded", "Client reimbursed", "Repayment recorded"
 - Card badges for disbursements owed and items not yet recorded; a check list for both in the receivables overview
 - CSV export includes disbursements and the date each item was recorded
 

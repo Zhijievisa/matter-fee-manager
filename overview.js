@@ -16,13 +16,13 @@
         var owing = s.s === 3 ? 0 : MFM.owing(s);
         lines.push([
           x.card.name, x.list, tr('type_fee'), s.n, MFM.moneyInput(s.a), MFM.moneyInput(s.a - owing), MFM.moneyInput(owing),
-          MFM.statusLabel(s.s), s.inv || '', s.d || '', s.pd || '', s.dd || '', s.bd || '', s.x || ''
+          MFM.statusLabel(s.s), s.inv || '', s.d || '', s.pd || '', s.dd || '', s.bd || '', s.x || '', ''
         ].map(csvCell).join(','));
       });
       (x.fee.db || []).forEach(function (d) {
         lines.push([
           x.card.name, x.list, tr('disb_label'), d.n, MFM.moneyInput(d.a), MFM.moneyInput(d.rd ? d.a : 0), MFM.moneyInput(d.rd ? 0 : d.a),
-          tr(d.rd ? 'st_d_back' : 'st_d_owed'), '', '', d.rd || '', d.d || '', '', d.x || ''
+          tr(d.rd ? 'st_d_back' : 'st_d_owed'), '', '', d.rd || '', d.d || '', '', d.x || '', d.xr || ''
         ].map(csvCell).join(','));
       });
     });
@@ -88,15 +88,15 @@
         tot.toInvoice += x.sum.toInvoice; tot.awaiting += x.sum.awaiting;
         tot.overdue += x.sum.overdue; tot.outstanding += x.sum.outstanding; tot.paid += x.sum.paid;
         x.fee.st.forEach(function (s) {
-          if (s.s === 3 && !s.x && s.a > 0) { nUnbooked++; checks.push({ x: x, n: s.n || tr('unnamed'), a: s.a, k: 'k_fee_unbooked', d: s.pd, rank: 1 }); }
+          if (s.s === 3 && !s.x && s.a > 0) { nUnbooked++; checks.push({ x: x, n: s.n || tr('unnamed'), a: s.a, txt: tr('k_fee_unbooked'), d: s.pd, rank: 1 }); }
         });
         (x.fee.db || []).forEach(function (d) {
-          if (d.a <= 0) return;
+          var iss = MFM.disbIssues(d);
+          if (!iss.length) return;
           if (!d.rd) { disbOwed += d.a; nDisbOwed++; }
-          if (!d.x) nUnbooked++;
-          if (d.rd && d.x) return;
-          var k = !d.rd && !d.x ? 'k_disb_both' : (!d.rd ? 'k_disb_owed' : 'k_disb_unbooked');
-          checks.push({ x: x, n: d.n || tr('unnamed'), a: d.a, k: k, d: d.d, rank: d.rd ? 1 : 2 });
+          nUnbooked += (iss.indexOf('out') >= 0 ? 1 : 0) + (iss.indexOf('rep') >= 0 ? 1 : 0);
+          var txt = tr('disb_label') + ': ' + iss.map(function (k) { return tr('i_' + k); }).join(' · ');
+          checks.push({ x: x, n: d.n || tr('unnamed'), a: d.a, txt: txt, owed: !d.rd, d: d.d, rank: d.rd ? 1 : 2 });
         });
         x.fee.st.forEach(function (s) {
           if (s.s !== 1 && s.s !== 2) return;
@@ -136,7 +136,7 @@
             h('td', { class: 'muted', text: c.x.list }),
             h('td', { text: c.n }),
             h('td', { class: 'num', text: MFM.fmtMoney(c.a) }),
-            h('td', {}, [h('span', { class: 'pill ' + (c.k === 'k_fee_unbooked' || c.k === 'k_disb_unbooked' ? 'bk' : 'dw'), text: tr(c.k) })]),
+            h('td', {}, [h('span', { class: 'pill ' + (c.owed ? 'dw' : 'bk'), text: c.txt })]),
             h('td', { class: 'muted', text: c.d ? MFM.fmtDate(c.d) : '' })
           ]);
         }))

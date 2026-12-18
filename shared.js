@@ -41,6 +41,17 @@
   MFM.statusLabel = function (s) { return MFM.tr('st' + s); };
   // "Recorded in Xero" when a software name is set in board settings, otherwise "Recorded in accounts"
   MFM.bkLabel = function () { return MFM.bk ? MFM.tr('bk_in', MFM.bk) : MFM.tr('bk_generic'); };
+  MFM.bkOutLabel = function () { return MFM.bk ? MFM.tr('bk_out_in', MFM.bk) : MFM.tr('bk_out'); };
+  MFM.bkRepLabel = function () { return MFM.bk ? MFM.tr('bk_rep_in', MFM.bk) : MFM.tr('bk_rep'); };
+  // what still needs doing on a disbursement: ['owed', 'out', 'rep']
+  MFM.disbIssues = function (x) {
+    var out = [];
+    if (!x || !(x.a > 0)) return out;
+    if (!x.rd) out.push('owed');
+    if (!x.x) out.push('out');
+    if (x.rd && !x.xr) out.push('rep');
+    return out;
+  };
 
   /* ---------- dates (stored as yyyy-mm-dd, shown in the browser's regional format) ---------- */
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
@@ -98,7 +109,7 @@
   };
 
   /* ---------- data shape ----------
-   * fee   {v, rv, c?, st:[{i,n,a,s,r?,inv?,d?,dd?,bd?,pd?,x?}], db?:[{i,n,a,d?,rd?,x?}]}
+   * fee   {v, rv, c?, st:[{i,n,a,s,r?,inv?,d?,dd?,bd?,pd?,x?}], db?:[{i,n,a,d?,rd?,x?,xr?}]}
    *   rv  revision counter, bumped on every save (used to detect concurrent edits)
    *   c   contract total (cents, optional)        a  stage amount (cents)
    *   s   0 not started · 1 done, to invoice · 2 invoiced, unpaid · 3 paid
@@ -106,7 +117,8 @@
    *   d   payment due date   dd  date done   bd  date invoiced   pd  date paid
    *   x   date the payment was confirmed as recorded in the books (only kept while s === 3)
    * db  disbursements the firm paid on the client's behalf
-   *   n description  a amount (cents)  d date paid out  rd date the client reimbursed  x date recorded in the books
+   *   n description  a amount (cents)  d date paid out  rd date the client reimbursed
+   *   x date the payment out was recorded in the books  xr date the reimbursement was recorded (only kept while rd is set)
    */
   MFM.newId = function () { return Math.random().toString(36).slice(2, 8); };
   MFM.newStage = function (name, amount) { return { i: MFM.newId(), n: name || '', a: amount || 0, s: 0 }; };
@@ -134,6 +146,7 @@
         if (!x || typeof x !== 'object') return;
         var e = { i: x.i || MFM.newId(), n: String(x.n || ''), a: typeof x.a === 'number' && isFinite(x.a) && x.a > 0 ? Math.round(x.a) : 0 };
         ['d', 'rd', 'x'].forEach(function (k) { if (x[k]) e[k] = String(x[k]); });
+        if (e.rd && x.xr) e.xr = String(x.xr);
         db.push(e);
       });
       if (db.length) out.db = db;
@@ -264,7 +277,7 @@
     list.forEach(function (x) {
       r.out += x.a;
       if (x.rd) r.back += x.a; else if (x.a > 0) { r.owed += x.a; r.nOwed++; }
-      if (!x.x && x.a > 0) r.nUnbooked++;
+      if (x.a > 0) { if (!x.x) r.nUnbooked++; if (x.rd && !x.xr) r.nUnbooked++; }
     });
     return r;
   };
@@ -373,7 +386,7 @@
           { i: 'a3', n: N.s3, a: 165000, s: 1, dd: ago(3) },
           { i: 'a4', n: N.s4, a: 110000, s: 0 }
         ], db: [
-          { i: 'e1', n: N.d1, a: 476500, d: ago(40), rd: ago(35), x: ago(30) },
+          { i: 'e1', n: N.d1, a: 476500, d: ago(40), rd: ago(35), x: ago(38), xr: ago(30) },
           { i: 'e2', n: N.d2, a: 39500, d: ago(12) }
         ] },
         c2: { v: 1, rv: 2, st: [

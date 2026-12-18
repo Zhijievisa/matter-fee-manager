@@ -194,7 +194,15 @@
   add('bk_generic', 'Recorded in books', '已记账');
   add('bk_books', 'the books', '账上');
   add('ti_bk_fee', 'Tick once you have checked this payment is recorded in your bookkeeping software', '确认这笔收款已经在记账软件里记录后打勾');
-  add('ti_bk_disb', 'Tick once this disbursement (the payment out, and the reimbursement if received) is recorded in your bookkeeping software', '确认这笔垫付（付出的款，以及客户已还的款）已在记账软件里记录后打勾');
+  add('bk_out', 'Outlay recorded', '垫付已记账');
+  add('bk_out_in', 'Outlay recorded in {0}', '垫付已记账（{0}）');
+  add('bk_rep', 'Repayment recorded', '还款已记账');
+  add('bk_rep_in', 'Repayment recorded in {0}', '还款已记账（{0}）');
+  add('ti_bk_out', 'Tick once the payment the firm made is recorded in your bookkeeping software', '本所付出的这笔垫付已在记账软件里记录后打勾');
+  add('ti_bk_rep', 'Tick once the client\'s repayment is recorded in your bookkeeping software', '客户还回的这笔款已在记账软件里记录后打勾');
+  add('i_owed', 'client has not reimbursed', '客户未还');
+  add('i_out', 'outlay not recorded', '垫付未记账');
+  add('i_rep', 'repayment not recorded', '还款未记账');
   add('sub_unbooked', '{0} not recorded', '{0} 笔未记账');
   add('bd_unbooked', 'Not recorded: {0}', '未记账 {0} 笔');
   add('bd_disb', 'Disb. owed {0}', '垫付未还 {0}');
@@ -231,7 +239,7 @@
   add('k_disb_unbooked', 'Disbursement, not recorded', '垫付，未记账');
   add('k_disb_both', 'Disbursement, not reimbursed and not recorded', '垫付，客户未还且未记账');
   add('disb_label', 'Disbursement', '垫付');
-  add('csv_head2', 'Card,List,Type,Item,Amount,Received/reimbursed,Outstanding,Status,Invoice no.,Due date,Date paid/reimbursed,Date done/paid out,Date invoiced,Recorded in books', '卡片,列表,类型,项目,金额,已收/已还,未收,状态,发票号,到期日,收款日/还款日,完成日/垫付日,开票日,记账日');
+  add('csv_head2', 'Card,List,Type,Item,Amount,Received/reimbursed,Outstanding,Status,Invoice no.,Due date,Date paid/reimbursed,Date done/paid out,Date invoiced,Recorded in books (payment/outlay),Repayment recorded', '卡片,列表,类型,项目,金额,已收/已还,未收,状态,发票号,到期日,收款日/还款日,完成日/垫付日,开票日,记账日/垫付记账日,还款记账日');
   add('type_fee', 'Fee stage', '收费阶段');
   add('st_d_back', 'Reimbursed', '客户已还');
   add('st_d_owed', 'Owed by client', '客户未还');
